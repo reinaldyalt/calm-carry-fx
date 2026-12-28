@@ -210,7 +210,9 @@ class Bot:
         account = http_json(API + "/v1/account", key=self.key) if not self.dry \
             else {"equity": "100000"}
         equity = float(account.get("equity") or 0)
-        if equity <= 0:
+        if equity <= 0 or not math.isfinite(equity):
+            # NaN equity would slip past a plain <= 0 check and poison
+            # every target/tranche computation for the cycle.
             raise RuntimeError("equity unavailable")
         positions = {}
         if not self.dry:
@@ -242,6 +244,11 @@ class Bot:
             print(f"{symbol}: no prices, skipped")
             return
         price = closes[-1]
+        if price <= 0 or not math.isfinite(price):
+            # Stale/degenerate feed tick: sizing and qty divide by price,
+            # so a zero/NaN/inf print must never reach order math.
+            print(f"{symbol}: invalid price {price!r}, skipped")
+            return
         direction = trend_direction(closes)
         target = target_notional(equity, direction, closes) if entries_open else 0.0
         # Signed current notional: market_value when marked, else qty*price.
